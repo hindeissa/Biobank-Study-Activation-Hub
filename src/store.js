@@ -5,7 +5,7 @@ const url=import.meta.env.VITE_SUPABASE_URL,key=import.meta.env.VITE_SUPABASE_PU
 export const sb=url&&key?createClient(url,key):null
 const LS='biobank-hub-v2'
 export function useStudies(){
-  const [studies,set]=useState(null),[msg,setMsg]=useState('')
+  const [studies,set]=useState(null),[msg,setMsg]=useState(''),[saving,setSaving]=useState(false)
   const r=useRef({ver:{},pending:{},busy:{}}).current
   async function load(){
     const {data:ok,error:e1}=await sb.rpc('is_member')
@@ -23,9 +23,10 @@ export function useStudies(){
     const q=v?sb.from('studies').update({data:s,version:v+1}).eq('id',id).eq('version',v):sb.from('studies').insert({id,data:s})
     const {data,error}=await q.select()
     r.busy[id]=false
+    const idle=()=>setSaving(Object.keys(r.pending).length>0||Object.values(r.busy).some(Boolean))
     if(error){r.pending[id]||=s;setMsg('Not saved yet, retrying. Keep this tab open. '+error.message);setTimeout(()=>flush(id),5000)}
-    else if(!data.length){delete r.pending[id];setMsg('A teammate changed this study first. Their version is loaded; please redo your last edit.');load()}
-    else{r.ver[id]=data[0].version;setMsg('');flush(id)}
+    else if(!data.length){delete r.pending[id];setMsg('A teammate changed this study first. Their version is loaded; please redo your last edit.');idle();load()}
+    else{r.ver[id]=data[0].version;setMsg('');flush(id);idle()}
   }
   useEffect(()=>{
     if(!sb){try{set(JSON.parse(localStorage.getItem(LS))||[cmcp()])}catch{set([cmcp()])}return}
@@ -35,6 +36,6 @@ export function useStudies(){
     return()=>{sb.removeChannel(ch);window.removeEventListener('focus',load)}
   },[])
   useEffect(()=>{if(!sb&&studies)try{localStorage.setItem(LS,JSON.stringify(studies))}catch{setMsg('Browser storage is full or blocked. Export a backup.')}},[studies])
-  const save=s=>{set(all=>all.some(x=>x.id===s.id)?all.map(x=>x.id===s.id?s:x):[...all,s]);if(sb){r.pending[s.id]=s;flush(s.id)}}
-  return {studies,save,msg}
+  const save=s=>{set(all=>all.some(x=>x.id===s.id)?all.map(x=>x.id===s.id?s:x):[...all,s]);if(sb){r.pending[s.id]=s;setSaving(true);flush(s.id)}}
+  return {studies,save,msg,saving}
 }
